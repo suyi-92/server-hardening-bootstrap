@@ -430,6 +430,8 @@ if __name__ == "__main__":
 Create `.gitignore`:
 
 ```gitignore
+.worktrees
+.worktrees/
 config.env
 *.log
 *.bak
