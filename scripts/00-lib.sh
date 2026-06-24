@@ -234,6 +234,12 @@ user_home() {
   fi
 }
 
+authorized_keys_has_entries() {
+  local path="$1"
+  [[ -r "$path" ]] || return 1
+  awk 'NF && $1 !~ /^#/ { found=1 } END { exit(found ? 0 : 1) }' "$path"
+}
+
 server_ipv4_hosts() {
   if [[ -n "${SERVER_IP_IPV4:-}" ]]; then
     printf '%s\n' "$SERVER_IP_IPV4"

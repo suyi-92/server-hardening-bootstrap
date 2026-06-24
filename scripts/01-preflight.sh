@@ -14,8 +14,8 @@ backup_path /etc/ssh/sshd_config
 ensure_sshd_dropin_include
 test_sshd_config
 
-if [[ -z "$ADMIN_PUBKEY" && ! -s /root/.ssh/authorized_keys ]]; then
-  die "ADMIN_PUBKEY/ADMIN_PUBKEYS 为空，且 /root/.ssh/authorized_keys 不存在或为空。请在 config.env 填入至少一个本地公钥。"
+if [[ -z "$ADMIN_PUBKEY" ]] && ! authorized_keys_has_entries /root/.ssh/authorized_keys; then
+  die "ADMIN_PUBKEY/ADMIN_PUBKEYS 为空，且 /root/.ssh/authorized_keys 不存在或没有有效公钥。请在 config.env 填入至少一个本地公钥。"
 fi
 
 cat <<EOF

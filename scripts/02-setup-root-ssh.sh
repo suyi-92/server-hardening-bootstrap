@@ -26,15 +26,16 @@ validate_pubkey_text() {
 install_authorized_keys() {
   local user="$1" key_text="$2" home
   home="$(user_home "$user")"
-  if is_dry_run; then
-    log "DRY-RUN: install authorized_keys for $user at $home/.ssh/authorized_keys"
-    return 0
-  fi
-  install -d -m 700 -o "$user" -g "$user" "$home/.ssh"
   local tmp
   tmp="$(mktemp)"
   printf '%s\n' "$key_text" | awk 'NF && $1 !~ /^#/' > "$tmp"
   validate_pubkey_text "$tmp" || { rm -f "$tmp"; die "$user 的 SSH 公钥格式不正确"; }
+  if is_dry_run; then
+    rm -f "$tmp"
+    log "DRY-RUN: install authorized_keys for $user at $home/.ssh/authorized_keys"
+    return 0
+  fi
+  install -d -m 700 -o "$user" -g "$user" "$home/.ssh"
   touch "$home/.ssh/authorized_keys"
   chown "$user:$user" "$home/.ssh/authorized_keys"
   chmod 600 "$home/.ssh/authorized_keys"

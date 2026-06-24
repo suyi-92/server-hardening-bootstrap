@@ -7,7 +7,13 @@ load_config
 require_supported_os
 
 [[ "${CONFIRM_ROOT_KEY_LOGIN:-}" == "yes" ]] || die "拒绝执行最终 SSH 加固：请先另开窗口确认 root 可用 SSH key 登录，然后用 CONFIRM_ROOT_KEY_LOGIN=yes 重新执行。"
-[[ -s /root/.ssh/authorized_keys ]] || die "root 未安装 authorized_keys，不能禁用密码登录。"
+authorized_keys_has_entries /root/.ssh/authorized_keys || die "root 未安装有效 authorized_keys，不能禁用密码登录。"
+
+sshd_test_err=""
+cleanup_sshd_test_err() {
+  [[ -n "$sshd_test_err" ]] && rm -f -- "$sshd_test_err"
+}
+trap cleanup_sshd_test_err EXIT
 
 backup_path /etc/ssh/sshd_config
 [[ -d /etc/ssh/sshd_config.d ]] && backup_path /etc/ssh/sshd_config.d
@@ -31,18 +37,18 @@ render_final() {
 
 render_final "KbdInteractiveAuthentication no"
 if ! is_dry_run; then
-  if ! "$(sshd_bin)" -t >/tmp/server-hardening-bootstrap-sshd-test.err 2>&1; then
-    if grep -qi 'KbdInteractiveAuthentication' /tmp/server-hardening-bootstrap-sshd-test.err; then
+  sshd_test_err="$(mktemp "${TMPDIR:-/tmp}/server-hardening-bootstrap-sshd-test.XXXXXX")"
+  if ! "$(sshd_bin)" -t >"$sshd_test_err" 2>&1; then
+    if grep -qi 'KbdInteractiveAuthentication' "$sshd_test_err"; then
       warn "当前 OpenSSH 不支持 KbdInteractiveAuthentication，自动改用 ChallengeResponseAuthentication。"
       render_final "ChallengeResponseAuthentication no"
     else
-      cat /tmp/server-hardening-bootstrap-sshd-test.err >&2
+      cat "$sshd_test_err" >&2
       die "sshd -t 未通过，已停止 reload。"
     fi
   fi
 fi
 
-rm -f /tmp/server-hardening-bootstrap-sshd-test.err
 test_sshd_config
 
 if ! is_dry_run; then
