@@ -86,7 +86,10 @@ ClientAliveCountMax 2
 def render_fail2ban_jail(ssh_port: str | int) -> str:
     port = validate_port("SSH_PORT", ssh_port)
     return f"""# Managed by server-hardening-bootstrap.
-[DEFAULT]
+[sshd]
+enabled = true
+port = {port}
+filter = sshd
 ignoreip = 127.0.0.1/8 ::1
 bantime = 1h
 findtime = 10m
@@ -94,16 +97,27 @@ maxretry = 5
 bantime.increment = true
 backend = systemd
 usedns = no
-
-[sshd]
-enabled = true
-port = {port}
-filter = sshd
-backend = systemd
-maxretry = 5
-findtime = 10m
-bantime = 1h
 """
+
+
+def enable_ufw_ipv6_default_text(text: str) -> str:
+    lines = text.splitlines()
+    output: list[str] = []
+    replaced = False
+
+    for line in lines:
+        if not replaced and line.startswith("IPV6="):
+            output.append("IPV6=yes")
+            replaced = True
+            continue
+        output.append(line)
+
+    if not replaced:
+        if output and output[-1] != "":
+            output.append("")
+        output.append("IPV6=yes")
+
+    return "\n".join(output) + "\n"
 
 
 def normalize_sshd_main_config_text(text: str) -> str:
@@ -134,6 +148,57 @@ def restore_sshd_main_config_text(text: str) -> str:
         output.append(line)
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(output) + trailing
+
+
+def extract_global_sshd_ports(text: str) -> list[int]:
+    ports: list[int] = []
+    seen: set[int] = set()
+    in_match = False
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        keyword, _, remainder = stripped.partition(" ")
+        if keyword.lower() == "match":
+            in_match = True
+            continue
+        if in_match or keyword.lower() != "port":
+            continue
+        port_value = remainder.split("#", 1)[0].strip()
+        if not port_value.isdigit():
+            continue
+        port = int(port_value)
+        if port not in seen:
+            ports.append(port)
+            seen.add(port)
+
+    return ports
+
+
+def collect_sshd_ports(
+    main_text: str,
+    dropin_texts: Iterable[str] = (),
+    restore_managed_main: bool = False,
+) -> list[int]:
+    ports: list[int] = []
+    seen: set[int] = set()
+
+    if restore_managed_main:
+        main_text = restore_sshd_main_config_text(main_text)
+
+    for port in extract_global_sshd_ports(main_text):
+        if port not in seen:
+            ports.append(port)
+            seen.add(port)
+
+    for text in dropin_texts:
+        for port in extract_global_sshd_ports(text):
+            if port not in seen:
+                ports.append(port)
+                seen.add(port)
+
+    return ports or [22]
 
 
 def _write_atomic(path: Path, content: str) -> None:
@@ -172,6 +237,35 @@ def _cmd_restore_sshd_main_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_enable_ufw_ipv6_default(args: argparse.Namespace) -> int:
+    path = Path(args.path)
+    original = path.read_text(encoding="utf-8", errors="replace")
+    _write_atomic(path, enable_ufw_ipv6_default_text(original))
+    return 0
+
+
+def _cmd_print_sshd_ports(args: argparse.Namespace) -> int:
+    path = Path(args.path)
+    dropin_texts: list[str] = []
+    skip_dropins = set(args.skip_dropin)
+
+    if args.dropin_dir:
+        dropin_dir = Path(args.dropin_dir)
+        if dropin_dir.is_dir():
+            for child in sorted(dropin_dir.glob("*.conf")):
+                if child.name in skip_dropins:
+                    continue
+                dropin_texts.append(child.read_text(encoding="utf-8", errors="replace"))
+
+    for port in collect_sshd_ports(
+        path.read_text(encoding="utf-8", errors="replace"),
+        dropin_texts=dropin_texts,
+        restore_managed_main=args.restore_managed_main,
+    ):
+        print(port)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="server-hardening-bootstrap helpers")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -197,6 +291,17 @@ def build_parser() -> argparse.ArgumentParser:
     restore_sshd = sub.add_parser("restore-sshd-main-config")
     restore_sshd.add_argument("--path", required=True)
     restore_sshd.set_defaults(func=_cmd_restore_sshd_main_config)
+
+    enable_ufw_ipv6 = sub.add_parser("enable-ufw-ipv6-default")
+    enable_ufw_ipv6.add_argument("--path", required=True)
+    enable_ufw_ipv6.set_defaults(func=_cmd_enable_ufw_ipv6_default)
+
+    print_sshd_ports = sub.add_parser("print-sshd-ports")
+    print_sshd_ports.add_argument("--path", required=True)
+    print_sshd_ports.add_argument("--dropin-dir")
+    print_sshd_ports.add_argument("--restore-managed-main", action="store_true")
+    print_sshd_ports.add_argument("--skip-dropin", action="append", default=[])
+    print_sshd_ports.set_defaults(func=_cmd_print_sshd_ports)
 
     return parser
 

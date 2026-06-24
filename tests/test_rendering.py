@@ -42,10 +42,17 @@ class RenderingTest(unittest.TestCase):
         logic = load_logic()
         rendered = logic.render_fail2ban_jail(2022)
 
+        self.assertNotIn("[DEFAULT]\n", rendered)
         self.assertIn("[sshd]\n", rendered)
+        self.assertIn("enabled = true\n", rendered)
         self.assertIn("port = 2022\n", rendered)
+        self.assertIn("ignoreip = 127.0.0.1/8 ::1\n", rendered)
+        self.assertIn("bantime = 1h\n", rendered)
+        self.assertIn("findtime = 10m\n", rendered)
+        self.assertIn("maxretry = 5\n", rendered)
         self.assertIn("backend = systemd\n", rendered)
         self.assertIn("bantime.increment = true\n", rendered)
+        self.assertIn("usedns = no\n", rendered)
 
     def test_normalize_sshd_main_config_comments_global_port_only(self):
         logic = load_logic()
@@ -107,6 +114,34 @@ Match User backup
             self.assertEqual(0, rc)
             self.assertEqual(
                 "Port 2200\nListenAddress 0.0.0.0\n",
+                path.read_text(encoding="utf-8"),
+            )
+
+    def test_enable_ufw_ipv6_default_replaces_existing_value(self):
+        logic = load_logic()
+
+        rendered = logic.enable_ufw_ipv6_default_text("DEFAULT_INPUT_POLICY=\"DROP\"\nIPV6=no\n")
+
+        self.assertEqual('DEFAULT_INPUT_POLICY="DROP"\nIPV6=yes\n', rendered)
+
+    def test_enable_ufw_ipv6_default_appends_when_missing(self):
+        logic = load_logic()
+
+        rendered = logic.enable_ufw_ipv6_default_text('DEFAULT_INPUT_POLICY="DROP"\n')
+
+        self.assertEqual('DEFAULT_INPUT_POLICY="DROP"\n\nIPV6=yes\n', rendered)
+
+    def test_enable_ufw_ipv6_default_cli_rewrites_file(self):
+        logic = load_logic()
+        with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+            path = Path(tmp) / "ufw"
+            path.write_text('DEFAULT_INPUT_POLICY="DROP"\n', encoding="utf-8", newline="\n")
+
+            rc = logic.main(["enable-ufw-ipv6-default", "--path", str(path)])
+
+            self.assertEqual(0, rc)
+            self.assertEqual(
+                'DEFAULT_INPUT_POLICY="DROP"\n\nIPV6=yes\n',
                 path.read_text(encoding="utf-8"),
             )
 

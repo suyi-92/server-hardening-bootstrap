@@ -52,6 +52,13 @@ class ShellSafetyTest(unittest.TestCase):
         self.assertIn('expected_comment != actual_comment', firewall_script)
         self.assertNotIn('comment "server-hardening-bootstrap TCP ${SSH_PORT}"', firewall_script)
 
+    def test_ufw_install_uses_helper_to_replace_or_append_ipv6_default(self) -> None:
+        script_body = (ROOT / "scripts" / "06-install-ufw.sh").read_text(encoding="utf-8")
+
+        self.assertIn('log "DRY-RUN: python3 $SCRIPT_DIR/shb_logic.py enable-ufw-ipv6-default --path /etc/default/ufw"', script_body)
+        self.assertIn('python3 "$SCRIPT_DIR/shb_logic.py" enable-ufw-ipv6-default --path /etc/default/ufw', script_body)
+        self.assertNotIn("sed -i -E 's/^IPV6=.*/IPV6=yes/' /etc/default/ufw", script_body)
+
     def test_validate_uses_token_aware_allowusers_check(self) -> None:
         script_body = (ROOT / "scripts" / "10-validate.sh").read_text(encoding="utf-8")
 
@@ -70,6 +77,19 @@ class ShellSafetyTest(unittest.TestCase):
         )
 
         self.assertLess(restore_index, remove_index)
+
+    def test_rollback_preallows_effective_ssh_ports_before_reload(self) -> None:
+        script_body = (ROOT / "scripts" / "12-rollback.sh").read_text(encoding="utf-8")
+
+        syntax_index = script_body.index("test_sshd_config")
+        allow_index = script_body.rindex("\nallow_effective_rollback_ssh_ports_safe\n")
+        reload_index = script_body.rindex("\nreload_ssh\n")
+
+        self.assertIn("allow_effective_rollback_ssh_ports_safe()", script_body)
+        self.assertIn("ufw status 2>/dev/null | grep -qi '^Status: active'", script_body)
+        self.assertIn('run ufw allow "${port}/tcp" comment "server-hardening-bootstrap rollback SSH ${port}"', script_body)
+        self.assertLess(syntax_index, allow_index)
+        self.assertLess(allow_index, reload_index)
 
     def test_rollback_uses_dry_run_safe_helpers_for_destructive_operations(self) -> None:
         script_body = (ROOT / "scripts" / "12-rollback.sh").read_text(encoding="utf-8")

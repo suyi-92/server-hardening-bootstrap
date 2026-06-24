@@ -23,7 +23,7 @@ sudo CONFIRM_ROLLBACK=yes ROLLBACK_BACKUP_DIR=/root/server-hardening-bootstrap-b
 
 Notes:
 
-- The default rollback restores project-managed `Port ...` lines in `/etc/ssh/sshd_config` before removing the project drop-ins and reloading SSH.
+- The default rollback restores project-managed `Port ...` lines in `/etc/ssh/sshd_config`, syntax-checks the prepared SSH state, and pre-allows the effective rollback SSH port or ports in active UFW before reloading SSH.
 - `RESTORE_UFW_FROM_BACKUP=yes` restores both `/etc/ufw` and `/etc/default/ufw`, then runs `ufw reload` when the `ufw` command is available.
 
 If SSH is unreachable, use the VPS provider console, verify `/etc/ssh/sshd_config`,

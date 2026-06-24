@@ -170,11 +170,14 @@ When `ENABLE_FAIL2BAN=true`, the project installs fail2ban and writes
 
 The jail uses:
 
+- a project-local `[sshd]` section only, without a `[DEFAULT]` section;
 - `backend = systemd`;
 - `port = SSH_PORT`;
+- `ignoreip = 127.0.0.1/8 ::1`;
 - `maxretry = 5`;
 - `findtime = 10m`;
 - `bantime = 1h`;
+- `usedns = no`;
 - incremental ban time enabled.
 
 The phase validates with `fail2ban-client -t`, enables the service, restarts it, and
@@ -188,8 +191,9 @@ When `ENABLE_UFW=true`, the firewall phase installs UFW and applies a minimal al
 - each port in `EXTRA_OPEN_TCP_PORTS`.
 
 When `ENABLE_IPV6_UFW=true`, the phase ensures `/etc/default/ufw` contains `IPV6=yes`
-before enabling UFW. When false, it leaves the distro's current IPv6 UFW setting
-unchanged and warns the operator to verify IPv6 exposure manually.
+before enabling UFW, replacing an existing `IPV6=` line or appending one when missing.
+When false, it leaves the distro's current IPv6 UFW setting unchanged and warns the
+operator to verify IPv6 exposure manually.
 
 Rules written by this project use a `server-hardening-bootstrap` comment so stale
 project-managed rules can be identified and removed when ports change. Handwritten
@@ -220,6 +224,8 @@ Rollback requires `CONFIRM_ROLLBACK=yes`.
 Default rollback:
 
 - removes project-managed SSH drop-ins;
+- when UFW is already active, pre-allows the effective post-rollback SSH port or ports
+  with a `server-hardening-bootstrap` rollback comment before reloading SSH;
 - validates and reloads SSH;
 - leaves UFW installed and enabled.
 

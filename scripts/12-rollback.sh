@@ -55,12 +55,55 @@ reload_ufw_safe() {
   fi
 }
 
+ufw_is_active() {
+  command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status: active'
+}
+
 restore_sshd_main_config_safe() {
   if is_dry_run; then
     log "DRY-RUN: python3 $SCRIPT_DIR/shb_logic.py restore-sshd-main-config --path /etc/ssh/sshd_config"
   else
     python3 "$SCRIPT_DIR/shb_logic.py" restore-sshd-main-config --path /etc/ssh/sshd_config
   fi
+}
+
+print_effective_rollback_ssh_ports() {
+  local args=()
+
+  if [[ "${RESTORE_FULL_SSH_BACKUP:-no}" == "yes" && -n "$ROLLBACK_DIR" && -f "$ROLLBACK_DIR/etc/ssh/sshd_config" ]]; then
+    args=(python3 "$SCRIPT_DIR/shb_logic.py" print-sshd-ports --path "$ROLLBACK_DIR/etc/ssh/sshd_config")
+    [[ -d "$ROLLBACK_DIR/etc/ssh/sshd_config.d" ]] && args+=(--dropin-dir "$ROLLBACK_DIR/etc/ssh/sshd_config.d")
+    "${args[@]}"
+    return
+  fi
+
+  if is_dry_run; then
+    args=(
+      python3 "$SCRIPT_DIR/shb_logic.py"
+      print-sshd-ports
+      --path /etc/ssh/sshd_config
+      --restore-managed-main
+      --skip-dropin 00-server-hardening-bootstrap-hardening.conf
+      --skip-dropin 00-server-hardening-bootstrap-phase1.conf
+    )
+    [[ -d /etc/ssh/sshd_config.d ]] && args+=(--dropin-dir /etc/ssh/sshd_config.d)
+    "${args[@]}"
+    return
+  fi
+
+  "$(sshd_bin)" -T -C "user=root,host=localhost,addr=127.0.0.1" \
+    | awk 'tolower($1) == "port" && $2 ~ /^[0-9]+$/ { if (!seen[$2]++) print $2 }'
+}
+
+allow_effective_rollback_ssh_ports_safe() {
+  local port
+
+  ufw_is_active || return 0
+
+  while IFS= read -r port; do
+    [[ -n "$port" ]] || continue
+    run ufw allow "${port}/tcp" comment "server-hardening-bootstrap rollback SSH ${port}"
+  done < <(print_effective_rollback_ssh_ports)
 }
 
 latest_backup() {
@@ -91,6 +134,7 @@ if [[ "${RESTORE_FULL_SSH_BACKUP:-no}" == "yes" && -n "$ROLLBACK_DIR" ]]; then
 fi
 
 test_sshd_config
+allow_effective_rollback_ssh_ports_safe
 reload_ssh
 
 if [[ "${RESTORE_UFW_FROM_BACKUP:-no}" == "yes" && -n "$ROLLBACK_DIR" ]]; then
