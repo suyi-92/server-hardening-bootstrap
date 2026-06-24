@@ -1,2 +1,8 @@
 .worktrees
 .worktrees/
+config.env
+*.log
+*.bak
+__pycache__/
+.pytest_cache/
+server-hardening-bootstrap-backups/
