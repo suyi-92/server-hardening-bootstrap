@@ -36,6 +36,22 @@ class ShellSafetyTest(unittest.TestCase):
         self.assertIn('mktemp "${TMPDIR:-/tmp}/server-hardening-bootstrap-sshd-test.XXXXXX"', script_body)
         self.assertNotIn("/tmp/server-hardening-bootstrap-sshd-test.err", script_body)
 
+    def test_fail2ban_directory_creation_uses_dry_run_helper(self) -> None:
+        script_body = (ROOT / "scripts" / "05-install-fail2ban.sh").read_text(encoding="utf-8")
+
+        self.assertIn("run mkdir -p /etc/fail2ban/jail.d", script_body)
+        self.assertNotIn("\nmkdir -p /etc/fail2ban/jail.d\n", script_body)
+
+    def test_firewall_scripts_share_ssh_comment_and_avoid_generic_ssh_rule(self) -> None:
+        install_script = (ROOT / "scripts" / "06-install-ufw.sh").read_text(encoding="utf-8")
+        firewall_script = (ROOT / "scripts" / "09-apply-firewall.sh").read_text(encoding="utf-8")
+
+        self.assertIn('comment "server-hardening-bootstrap SSH ${SSH_PORT}"', install_script)
+        self.assertIn('SSH_RULE_COMMENT="server-hardening-bootstrap SSH ${SSH_PORT}"', firewall_script)
+        self.assertIn('if [[ "$port" == "$SSH_PORT" ]]; then', firewall_script)
+        self.assertIn('expected_comment != actual_comment', firewall_script)
+        self.assertNotIn('comment "server-hardening-bootstrap TCP ${SSH_PORT}"', firewall_script)
+
 
 if __name__ == "__main__":
     unittest.main()

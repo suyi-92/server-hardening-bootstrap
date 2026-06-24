@@ -13,7 +13,7 @@ fi
 
 backup_path /etc/fail2ban || true
 apt_install fail2ban
-mkdir -p /etc/fail2ban/jail.d
+run mkdir -p /etc/fail2ban/jail.d
 python3 "$SCRIPT_DIR/shb_logic.py" render-fail2ban --ssh-port "$SSH_PORT" \
   | write_root_file /etc/fail2ban/jail.d/server-hardening-bootstrap-sshd.local 0644
 
