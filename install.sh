@@ -11,8 +11,6 @@ clear_screen() {
   fi
 }
 
-clear_screen
-
 REPO_URL="${SHB_REPO_URL:-https://github.com/suyi-92/server-hardening-bootstrap.git}"
 INSTALL_DIR="${SHB_INSTALL_DIR:-/opt/server-hardening-bootstrap}"
 DEFAULT_BRANCH="${SHB_BRANCH:-main}"
@@ -20,22 +18,6 @@ RUN_PHASES="${SHB_RUN_PHASES:-true}"
 SHB_VERBOSE="${SHB_VERBOSE:-false}"
 INSTALL_LOG_FILE="${SHB_INSTALL_LOG_FILE:-/tmp/server-hardening-bootstrap-install.log}"
 export SHB_VERBOSE
-
-if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
-  echo "ERROR: 请使用 root 运行，例如：sudo bash install.sh" >&2
-  exit 1
-fi
-
-if [[ -n "${SHB_INPUT_TTY:-}" ]]; then
-  INPUT_TTY="$SHB_INPUT_TTY"
-elif [[ -r /dev/tty ]]; then
-  INPUT_TTY="/dev/tty"
-elif [[ -t 0 ]]; then
-  INPUT_TTY="/dev/stdin"
-else
-  echo "ERROR: 需要交互式终端来填写配置。" >&2
-  exit 1
-fi
 
 BOLD=$'\033[1m'
 DIM=$'\033[2m'
@@ -50,6 +32,24 @@ line() { printf '%b\n' "${DIM}────────────────�
 info() { printf '%b\n' "${BLUE}INFO${RESET} $*" >&2; }
 warn() { printf '%b\n' "${YELLOW}WARN${RESET} $*" >&2; }
 die() { printf '%b\n' "${RED}ERROR${RESET} $*" >&2; exit 1; }
+
+require_root() {
+  if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
+    die "请使用 root 运行，例如：sudo bash install.sh"
+  fi
+}
+
+setup_input_tty() {
+  if [[ -n "${SHB_INPUT_TTY:-}" ]]; then
+    INPUT_TTY="$SHB_INPUT_TTY"
+  elif [[ -r /dev/tty ]]; then
+    INPUT_TTY="/dev/tty"
+  elif [[ -t 0 ]]; then
+    INPUT_TTY="/dev/stdin"
+  else
+    die "需要交互式终端来填写配置。"
+  fi
+}
 
 run_logged() {
   if [[ "$SHB_VERBOSE" == "true" ]]; then
@@ -146,7 +146,7 @@ url_host() {
 }
 
 default_authorized_keys() {
-  awk 'NF && $1 !~ /^#/ { print }' /root/.ssh/authorized_keys 2>/dev/null || true
+  awk 'NF && $1 !~ /^#/ && $1 ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+|sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com)$/ { print }' /root/.ssh/authorized_keys 2>/dev/null || true
 }
 
 public_ipv4() {
@@ -161,10 +161,34 @@ public_ipv4() {
 }
 
 ensure_project() {
-  local self_dir
+  local self_dir install_dir_abs self_dir_abs
   self_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P || true)"
+  install_dir_abs="$INSTALL_DIR"
+  if [[ -d "$INSTALL_DIR" ]]; then
+    install_dir_abs="$(cd -- "$INSTALL_DIR" 2>/dev/null && pwd -P || printf '%s' "$INSTALL_DIR")"
+  fi
+
   if [[ -n "$self_dir" && -f "$self_dir/bootstrap.sh" && -f "$self_dir/config.example.env" ]]; then
-    printf '%s\n' "$self_dir"
+    self_dir_abs="$self_dir"
+    if [[ "$self_dir_abs" == "$install_dir_abs" ]]; then
+      printf '%s\n' "$install_dir_abs"
+      return 0
+    fi
+
+    if [[ -e "$INSTALL_DIR" && ! -d "$INSTALL_DIR" ]]; then
+      die "INSTALL_DIR 已存在但不是目录：$INSTALL_DIR"
+    fi
+
+    if [[ -d "$INSTALL_DIR" && ! -d "$INSTALL_DIR/.git" && ! -f "$INSTALL_DIR/bootstrap.sh" ]]; then
+      if find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 | read -r _; then
+        die "INSTALL_DIR 已存在且不是 git 仓库，也不像 server-hardening-bootstrap 目录；为避免覆盖现有内容，请改用空目录或现有项目目录。"
+      fi
+    fi
+
+    mkdir -p "$INSTALL_DIR"
+    info "检测到本地仓库模式，同步项目到：$INSTALL_DIR"
+    tar -C "$self_dir_abs" --exclude=.git --exclude=config.env -cf - . | tar -C "$INSTALL_DIR" -xf -
+    printf '%s\n' "$install_dir_abs"
     return 0
   fi
 
@@ -185,6 +209,19 @@ ensure_project() {
     run_logged git -C "$INSTALL_DIR" checkout "$DEFAULT_BRANCH"
     run_logged git -C "$INSTALL_DIR" pull --ff-only
   else
+    if [[ -e "$INSTALL_DIR" && ! -d "$INSTALL_DIR" ]]; then
+      die "INSTALL_DIR 已存在但不是目录：$INSTALL_DIR"
+    fi
+    if [[ -d "$INSTALL_DIR" && ! -d "$INSTALL_DIR/.git" ]]; then
+      if [[ -f "$INSTALL_DIR/bootstrap.sh" && -f "$INSTALL_DIR/config.example.env" ]]; then
+        warn "INSTALL_DIR 已存在且不是 git 仓库；为避免覆盖现有配置，将继续使用现有目录，不自动更新代码。"
+        printf '%s\n' "$INSTALL_DIR"
+        return 0
+      fi
+      if find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 | read -r _; then
+        die "INSTALL_DIR 已存在且不是 git 仓库；为避免覆盖现有内容，请先清理目录或改用空目录。"
+      fi
+    fi
     mkdir -p "$(dirname "$INSTALL_DIR")"
     run_logged git clone --branch "$DEFAULT_BRANCH" "$REPO_URL" "$INSTALL_DIR"
   fi
@@ -309,6 +346,8 @@ run_install_flow() {
 
 main() {
   banner
+  require_root
+  setup_input_tty
 
   local project_dir default_ip keys_file default_keys
   local server_alias server_ip_ipv4 server_ip_ipv6 ssh_port enable_fail2ban enable_ufw enable_ipv6_ufw extra_open_tcp_ports admin_pubkey
@@ -341,4 +380,6 @@ main() {
   run_install_flow "$project_dir" "$server_ip_ipv4" "$server_ip_ipv6" "$ssh_port"
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

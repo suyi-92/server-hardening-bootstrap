@@ -38,3 +38,5 @@ can log in with:
 ```bash
 ssh -p <SSH_PORT> -o PreferredAuthentications=publickey -o PasswordAuthentication=no root@<SERVER_IP>
 ```
+
+Keep the original session open until this command succeeds in a separate terminal.
