@@ -18,6 +18,7 @@ RUN_PHASES="${SHB_RUN_PHASES:-true}"
 SHB_VERBOSE="${SHB_VERBOSE:-false}"
 INSTALL_LOG_FILE="${SHB_INSTALL_LOG_FILE:-/tmp/server-hardening-bootstrap-install.log}"
 export SHB_VERBOSE
+INSTALLER_KEYS_FILE=""
 
 BOLD=$'\033[1m'
 DIM=$'\033[2m'
@@ -48,6 +49,13 @@ setup_input_tty() {
     INPUT_TTY="/dev/stdin"
   else
     die "需要交互式终端来填写配置。"
+  fi
+}
+
+cleanup_installer_keys_file() {
+  if [[ -n "${INSTALLER_KEYS_FILE:-}" ]]; then
+    rm -f -- "$INSTALLER_KEYS_FILE"
+    INSTALLER_KEYS_FILE=""
   fi
 }
 
@@ -354,8 +362,9 @@ main() {
 
   project_dir="$(ensure_project)"
   default_ip="$(public_ipv4)"
-  keys_file="$(mktemp)"
-  trap 'rm -f "$keys_file"' EXIT
+  INSTALLER_KEYS_FILE="$(mktemp)"
+  keys_file="$INSTALLER_KEYS_FILE"
+  trap cleanup_installer_keys_file EXIT
   default_keys="$(default_authorized_keys)"
 
   line

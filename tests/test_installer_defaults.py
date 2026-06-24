@@ -36,6 +36,14 @@ class InstallerDefaultsTest(unittest.TestCase):
         )
         self.assertNotIn("awk 'NF && $1 !~ /^#/ { print }' /root/.ssh/authorized_keys", script)
 
+    def test_installer_exit_cleanup_does_not_reference_local_keys_file_in_trap(self) -> None:
+        script = (ROOT / "install.sh").read_text(encoding="utf-8")
+
+        self.assertIn('INSTALLER_KEYS_FILE=""', script)
+        self.assertIn("cleanup_installer_keys_file()", script)
+        self.assertIn("trap cleanup_installer_keys_file EXIT", script)
+        self.assertNotIn('trap \'rm -f "$keys_file"\' EXIT', script)
+
 
 if __name__ == "__main__":
     unittest.main()
