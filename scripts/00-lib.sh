@@ -177,16 +177,17 @@ reload_ssh() {
 }
 
 ensure_sshd_dropin_include() {
-  local conf="/etc/ssh/sshd_config"
+  local conf="${SHB_SSHD_CONFIG_FILE:-/etc/ssh/sshd_config}"
+  local dropin_dir="${SHB_SSHD_DROPIN_DIR:-/etc/ssh/sshd_config.d}"
   [[ -f "$conf" ]] || die "找不到 $conf"
   if is_dry_run; then
-    log "DRY-RUN: mkdir -p /etc/ssh/sshd_config.d"
+    log "DRY-RUN: mkdir -p $dropin_dir"
   else
-    mkdir -p /etc/ssh/sshd_config.d
+    mkdir -p "$dropin_dir"
   fi
   local include_line first_match
-  include_line="$(grep -nE '^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf\b' "$conf" | head -n1 | cut -d: -f1 || true)"
-  first_match="$(grep -nE '^\s*Match\b' "$conf" | head -n1 | cut -d: -f1 || true)"
+  include_line="$(grep -nE "^[[:space:]]*Include[[:space:]]+$dropin_dir/\\*\\.conf\\b" "$conf" | head -n1 | cut -d: -f1 || true)"
+  first_match="$(grep -nE '^[[:space:]]*Match\b' "$conf" | head -n1 | cut -d: -f1 || true)"
   if [[ -n "$include_line" ]]; then
     if [[ -n "$first_match" && "$include_line" -gt "$first_match" ]]; then
       die "$conf 的 Include 出现在 Match 块之后，不适合自动写入早期 drop-in。请先手动整理 sshd_config。"
@@ -194,14 +195,14 @@ ensure_sshd_dropin_include() {
     info "已检测到 sshd drop-in Include：line $include_line"
     return 0
   fi
-  warn "$conf 未发现 /etc/ssh/sshd_config.d/*.conf Include，将在文件开头安全插入。"
+  warn "$conf 未发现 $dropin_dir/*.conf Include，将在文件开头安全插入。"
   backup_path "$conf"
   if is_dry_run; then
     log "DRY-RUN: prepend Include to $conf"
   else
     local tmp
     tmp="$(mktemp)"
-    printf 'Include /etc/ssh/sshd_config.d/*.conf\n' >"$tmp"
+    printf 'Include %s/*.conf\n' "$dropin_dir" >"$tmp"
     cat "$conf" >>"$tmp"
     cat "$tmp" >"$conf"
     rm -f "$tmp"

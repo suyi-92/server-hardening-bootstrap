@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -15,6 +18,29 @@ def load_logic():
     assert spec.loader is not None
     spec.loader.exec_module(module)
     return module
+
+
+def run_ensure_sshd_dropin_include(sshd_config_template: str) -> subprocess.CompletedProcess[str]:
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        tmp_path = Path(tmp)
+        etc_ssh = tmp_path / "etc" / "ssh"
+        etc_ssh.mkdir(parents=True)
+        dropin_dir = etc_ssh / "sshd_config.d"
+        sshd_config = etc_ssh / "sshd_config"
+        sshd_config_text = sshd_config_template.format(dropin_dir=dropin_dir.relative_to(ROOT).as_posix())
+        sshd_config.write_text(sshd_config_text, encoding="utf-8", newline="\n")
+        rel_config = sshd_config.relative_to(ROOT).as_posix()
+        rel_dropin = dropin_dir.relative_to(ROOT).as_posix()
+        cmd = textwrap.dedent(
+            f"""
+            set -Eeuo pipefail
+            export SHB_SSHD_CONFIG_FILE="{rel_config}"
+            export SHB_SSHD_DROPIN_DIR="{rel_dropin}"
+            source scripts/00-lib.sh
+            ensure_sshd_dropin_include
+            """
+        )
+        return subprocess.run(["bash", "-lc", cmd], cwd=ROOT, text=True, capture_output=True, encoding="utf-8")
 
 
 class ConfigValidationTest(unittest.TestCase):
@@ -61,6 +87,18 @@ class ConfigValidationTest(unittest.TestCase):
             with self.subTest(raw=raw):
                 with self.assertRaises(ValueError):
                     logic.parse_extra_open_tcp_ports(raw, 22)
+
+    def test_ensure_sshd_dropin_include_detects_indented_match_block(self):
+        result = run_ensure_sshd_dropin_include(
+            """
+            # Managed elsewhere
+                Match User root
+                Include {dropin_dir}/*.conf
+            """
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Include 出现在 Match 块之后", result.stderr)
 
 
 if __name__ == "__main__":
