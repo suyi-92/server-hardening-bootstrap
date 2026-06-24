@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -59,6 +60,55 @@ Match User backup
         self.assertIn("# Managed by server-hardening-bootstrap: Port 22", normalized)
         self.assertIn("Match User backup\n    Port 2201\n", normalized)
         self.assertIn("#Port 22\n", normalized)
+
+    def test_restore_sshd_main_config_uncomments_managed_port_lines(self):
+        logic = load_logic()
+        original = """# Managed by server-hardening-bootstrap: Port 2200
+ListenAddress 0.0.0.0
+# Managed by server-hardening-bootstrap:   Port 2022 # old
+Match User backup
+    Port 2201
+"""
+
+        restored = logic.restore_sshd_main_config_text(original)
+
+        self.assertEqual(
+            """Port 2200
+ListenAddress 0.0.0.0
+  Port 2022 # old
+Match User backup
+    Port 2201
+""",
+            restored,
+        )
+
+    def test_restore_sshd_main_config_preserves_missing_trailing_newline(self):
+        logic = load_logic()
+
+        restored = logic.restore_sshd_main_config_text(
+            "# Managed by server-hardening-bootstrap: Port 2200"
+        )
+
+        self.assertEqual("Port 2200", restored)
+
+    def test_restore_sshd_main_config_cli_rewrites_file(self):
+        logic = load_logic()
+        with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+            path = Path(tmp) / "sshd_config"
+            path.write_text(
+                "# Managed by server-hardening-bootstrap: Port 2200\n"
+                "ListenAddress 0.0.0.0\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            rc = logic.main(["restore-sshd-main-config", "--path", str(path)])
+
+            self.assertEqual(0, rc)
+            self.assertEqual(
+                "Port 2200\nListenAddress 0.0.0.0\n",
+                path.read_text(encoding="utf-8"),
+            )
 
 
 if __name__ == "__main__":

@@ -52,6 +52,52 @@ class ShellSafetyTest(unittest.TestCase):
         self.assertIn('expected_comment != actual_comment', firewall_script)
         self.assertNotIn('comment "server-hardening-bootstrap TCP ${SSH_PORT}"', firewall_script)
 
+    def test_validate_uses_token_aware_allowusers_check(self) -> None:
+        script_body = (ROOT / "scripts" / "10-validate.sh").read_text(encoding="utf-8")
+
+        self.assertIn('allowusers_line="$(grep -i \'^allowusers \' <<<"$effective" || true)"', script_body)
+        self.assertIn('[[ " $allowusers_line " =~ [[:space:]]root[[:space:]] ]]', script_body)
+        self.assertNotIn("grep -qi '^allowusers .*root' <<<\"$effective\"", script_body)
+
+    def test_rollback_restores_managed_port_before_dropin_removal(self) -> None:
+        script_body = (ROOT / "scripts" / "12-rollback.sh").read_text(encoding="utf-8")
+
+        restore_index = script_body.index(
+            'python3 "$SCRIPT_DIR/shb_logic.py" restore-sshd-main-config --path /etc/ssh/sshd_config'
+        )
+        remove_index = script_body.index(
+            'remove_file_safe /etc/ssh/sshd_config.d/00-server-hardening-bootstrap-hardening.conf'
+        )
+
+        self.assertLess(restore_index, remove_index)
+
+    def test_rollback_uses_dry_run_safe_helpers_for_destructive_operations(self) -> None:
+        script_body = (ROOT / "scripts" / "12-rollback.sh").read_text(encoding="utf-8")
+
+        for helper in [
+            "remove_file_safe()",
+            "copy_safe()",
+            "remove_dir_safe()",
+            "disable_ufw_safe()",
+            "reload_ufw_safe()",
+        ]:
+            with self.subTest(helper=helper):
+                self.assertIn(helper, script_body)
+
+        self.assertNotIn("\nrm -f /etc/ssh/sshd_config.d/00-server-hardening-bootstrap-hardening.conf\n", script_body)
+        self.assertNotIn("\nrm -rf /etc/ufw\n", script_body)
+        self.assertNotIn('ufw disable 2>&1 | tee -a "$LOG_FILE" || true', script_body)
+
+    def test_rollback_restores_default_ufw_and_reloads_after_restore(self) -> None:
+        script_body = (ROOT / "scripts" / "12-rollback.sh").read_text(encoding="utf-8")
+        recovery_doc = (ROOT / "docs" / "recovery.md").read_text(encoding="utf-8")
+
+        self.assertIn("backup_path /etc/default/ufw || true", script_body)
+        self.assertIn('[[ -f "$ROLLBACK_DIR/etc/default/ufw" ]] && copy_safe "$ROLLBACK_DIR/etc/default/ufw" /etc/default/ufw', script_body)
+        self.assertIn("reload_ufw_safe", script_body)
+        self.assertIn("/etc/default/ufw", recovery_doc)
+        self.assertIn("ufw reload", recovery_doc)
+
 
 if __name__ == "__main__":
     unittest.main()

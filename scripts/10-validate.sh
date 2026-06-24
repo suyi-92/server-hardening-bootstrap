@@ -13,7 +13,8 @@ if ! is_dry_run; then
   grep -Eqi '^permitrootlogin (prohibit-password|without-password)$' <<<"$effective" || die "PermitRootLogin prohibit-password 未生效。"
   grep -qi '^pubkeyauthentication yes$' <<<"$effective" || die "PubkeyAuthentication yes 未生效。"
   grep -qi '^passwordauthentication no$' <<<"$effective" || die "PasswordAuthentication no 未生效。"
-  grep -qi '^allowusers .*root' <<<"$effective" || die "AllowUsers root 未生效。"
+  allowusers_line="$(grep -i '^allowusers ' <<<"$effective" || true)"
+  [[ " $allowusers_line " =~ [[:space:]]root[[:space:]] ]] || die "AllowUsers 未包含 root。"
 fi
 
 if [[ "$ENABLE_FAIL2BAN" == "true" && ! is_dry_run ]]; then

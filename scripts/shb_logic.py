@@ -8,6 +8,7 @@ from typing import Iterable
 
 SUPPORTED_UBUNTU = {"22.04", "24.04"}
 SUPPORTED_DEBIAN_MAJORS = {"10", "11", "12", "13"}
+MANAGED_SSHD_PREFIX = "# Managed by server-hardening-bootstrap: "
 
 
 def is_supported_os(os_id: str, version_id: str) -> bool:
@@ -114,9 +115,23 @@ def normalize_sshd_main_config_text(text: str) -> str:
         if stripped.lower().startswith("match "):
             in_match = True
         if not in_match and stripped.lower().startswith("port ") and not stripped.startswith("#"):
-            output.append(f"# Managed by server-hardening-bootstrap: {line}")
+            output.append(f"{MANAGED_SSHD_PREFIX}{line}")
         else:
             output.append(line)
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(output) + trailing
+
+
+def restore_sshd_main_config_text(text: str) -> str:
+    lines = text.splitlines()
+    output: list[str] = []
+    for line in lines:
+        if line.startswith(MANAGED_SSHD_PREFIX):
+            restored = line[len(MANAGED_SSHD_PREFIX) :]
+            if restored.lstrip().lower().startswith("port "):
+                output.append(restored)
+                continue
+        output.append(line)
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(output) + trailing
 
@@ -150,6 +165,13 @@ def _cmd_normalize_sshd_main_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_restore_sshd_main_config(args: argparse.Namespace) -> int:
+    path = Path(args.path)
+    original = path.read_text(encoding="utf-8", errors="replace")
+    _write_atomic(path, restore_sshd_main_config_text(original))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="server-hardening-bootstrap helpers")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -171,6 +193,10 @@ def build_parser() -> argparse.ArgumentParser:
     normalize_sshd = sub.add_parser("normalize-sshd-main-config")
     normalize_sshd.add_argument("--path", required=True)
     normalize_sshd.set_defaults(func=_cmd_normalize_sshd_main_config)
+
+    restore_sshd = sub.add_parser("restore-sshd-main-config")
+    restore_sshd.add_argument("--path", required=True)
+    restore_sshd.set_defaults(func=_cmd_restore_sshd_main_config)
 
     return parser
 
